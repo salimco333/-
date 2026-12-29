@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Decoded locally only; the repository carries the base64 parts.
+public/avatars/*.glb

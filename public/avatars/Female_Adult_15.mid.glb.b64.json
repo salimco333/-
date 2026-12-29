@@ -1,0 +1,13 @@
+{
+  "fileName": "Female_Adult_15.mid.glb",
+  "encoding": "base64",
+  "parts": [
+    "Female_Adult_15.mid.glb.b64.part1.txt",
+    "Female_Adult_15.mid.glb.b64.part2.txt",
+    "Female_Adult_15.mid.glb.b64.part3.txt",
+    "Female_Adult_15.mid.glb.b64.part4.txt"
+  ],
+  "byteLength": 1243672,
+  "sha256": "15523743dd593870a71fd5b14c8ec51f225b611bcc9db62bf8b9087b2df70771",
+  "license": "MIT (Microsoft Rocketbox, modified; see THIRD_PARTY_NOTICES.md)"
+}

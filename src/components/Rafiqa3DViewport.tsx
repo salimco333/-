@@ -24,6 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import { buildRafiqaAvatar } from '../motion/buildRafiqaAvatar';
+import {
+  DEFAULT_AVATAR_FILE_NAME,
+  fetchDefaultAvatarBuffer,
+} from '../motion/defaultAvatarAsset';
 import { loadExternalRealisticAvatar } from '../motion/loadExternalAvatar';
 import {
   clearCustomAvatar,
@@ -37,17 +41,11 @@ import type { MotionExecutionStatus, MotionPlan } from '../motion/types';
 export type CameraPreset = 'full' | 'upper' | 'face';
 
 // Bundled realistic default avatar (Microsoft Rocketbox Female_Adult_15,
-// MIT; see THIRD_PARTY_NOTICES.md). Served from public/ so it works
-// offline and in production builds without an external dependency.
-const DEFAULT_AVATAR_FILE_NAME = 'Female_Adult_15.mid.glb';
-const DEFAULT_AVATAR_URL = `${import.meta.env.BASE_URL}avatars/${DEFAULT_AVATAR_FILE_NAME}`;
-
+// MIT; see THIRD_PARTY_NOTICES.md). Stored as base64 text parts under
+// public/avatars/ and decoded + SHA-256 verified at load time; see
+// src/motion/defaultAvatarAsset.ts.
 async function loadDefaultRealisticAvatar() {
-  const response = await fetch(DEFAULT_AVATAR_URL);
-  if (!response.ok) {
-    throw new Error(`تعذّر تحميل الشخصية الواقعية الافتراضية (${response.status}).`);
-  }
-  const buffer = await response.arrayBuffer();
+  const buffer = await fetchDefaultAvatarBuffer();
   return loadExternalRealisticAvatar(DEFAULT_AVATAR_FILE_NAME, buffer);
 }
 
