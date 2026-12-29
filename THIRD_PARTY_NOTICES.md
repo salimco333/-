@@ -2,9 +2,15 @@
 
 ## Default realistic avatar — Microsoft Rocketbox `Female_Adult_15`
 
-- Bundled file: `public/avatars/Female_Adult_15.mid.glb` (mid level:
+- Bundled file: the modified `Female_Adult_15.mid.glb` (mid level:
   1024 px textures, 67 face shapes — 52 ARKit blendshapes and 15 Oculus
-  visemes).
+  visemes), stored in this repository as base64 text parts
+  (`public/avatars/Female_Adult_15.mid.glb.b64.part1.txt` …
+  `part4.txt`, with `Female_Adult_15.mid.glb.b64.json` recording the
+  byte length and SHA-256). The application decodes the parts back to
+  the exact GLB bytes at load time and verifies the SHA-256 before
+  use; the encoded form is the same MIT-licensed modified Rocketbox
+  model, not a different asset.
 - Character: `Female_Adult_15` from the Microsoft Rocketbox library of
   rigged human avatars.
 - Conversion to optimised glTF for three.js: the `rocketbox-threejs`
