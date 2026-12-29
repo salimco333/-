@@ -1,0 +1,6 @@
+{
+  "name": "رفيقتي | Rafiqa AI",
+  "description": "رفيقة ذكاء اصطناعي عربية تتحدث معك بالصوت الحي والرسائل النصية بالفصحى واللهجة اليمنية.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
