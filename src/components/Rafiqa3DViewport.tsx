@@ -36,6 +36,21 @@ import type { MotionExecutionStatus, MotionPlan } from '../motion/types';
 
 export type CameraPreset = 'full' | 'upper' | 'face';
 
+// Bundled realistic default avatar (Microsoft Rocketbox Female_Adult_15,
+// MIT; see THIRD_PARTY_NOTICES.md). Served from public/ so it works
+// offline and in production builds without an external dependency.
+const DEFAULT_AVATAR_FILE_NAME = 'Female_Adult_15.mid.glb';
+const DEFAULT_AVATAR_URL = `${import.meta.env.BASE_URL}avatars/${DEFAULT_AVATAR_FILE_NAME}`;
+
+async function loadDefaultRealisticAvatar() {
+  const response = await fetch(DEFAULT_AVATAR_URL);
+  if (!response.ok) {
+    throw new Error(`تعذّر تحميل الشخصية الواقعية الافتراضية (${response.status}).`);
+  }
+  const buffer = await response.arrayBuffer();
+  return loadExternalRealisticAvatar(DEFAULT_AVATAR_FILE_NAME, buffer);
+}
+
 export interface Rafiqa3DHandle {
   executePlan: (plan: MotionPlan) => MotionExecutionStatus;
   stopAndReturnToIdle: () => void;
@@ -46,6 +61,7 @@ interface Rafiqa3DViewportProps {
   isSpeaking: boolean;
   isListening: boolean;
   speechLevel: number;
+  speechLevelRef?: { current: number };
   onMotionStatus?: (status: MotionExecutionStatus) => void;
 }
 
@@ -76,7 +92,7 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps>(
-  function Rafiqa3DViewport({ isSpeaking, isListening, speechLevel, onMotionStatus }, ref) {
+  function Rafiqa3DViewport({ isSpeaking, isListening, speechLevel, speechLevelRef, onMotionStatus }, ref) {
     const mountRef = useRef<HTMLDivElement | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
     const engineRef = useRef<MotionEngine | null>(null);
@@ -94,10 +110,10 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
       target: new THREE.Vector3(0, 0.88, 0),
     });
 
-    const propsRef = useRef({ isSpeaking, isListening, speechLevel, onMotionStatus });
+    const propsRef = useRef({ isSpeaking, isListening, speechLevel, speechLevelRef, onMotionStatus });
     useEffect(() => {
-      propsRef.current = { isSpeaking, isListening, speechLevel, onMotionStatus };
-    }, [isSpeaking, isListening, speechLevel, onMotionStatus]);
+      propsRef.current = { isSpeaking, isListening, speechLevel, speechLevelRef, onMotionStatus };
+    }, [isSpeaking, isListening, speechLevel, speechLevelRef, onMotionStatus]);
 
     const [activePreset, setActivePreset] = useState<CameraPreset>('full');
     const [showSkeleton, setShowSkeleton] = useState(false);
@@ -106,6 +122,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
     const [isLoadingModel, setIsLoadingModel] = useState(false);
     const [importError, setImportError] = useState<string | null>(null);
     const [customMeta, setCustomMeta] = useState<ExternalAvatarMeta | null>(null);
+    const [isDefaultAvatar, setIsDefaultAvatar] = useState(false);
 
     const [status, setStatus] = useState<MotionExecutionStatus>({
       active: false,
@@ -121,7 +138,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
       clampedCount: 0,
     });
 
-    const swapRig = useCallback((nextRig: AvatarRig, meta: ExternalAvatarMeta | null) => {
+    const swapRig = useCallback((nextRig: AvatarRig, meta: ExternalAvatarMeta | null, isDefault = false) => {
       const scene = sceneRef.current;
       if (!scene) {
         nextRig.dispose();
@@ -146,6 +163,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
       });
       engineRef.current = nextEngine;
       setCustomMeta(meta);
+      setIsDefaultAvatar(isDefault);
 
       headYRef.current = nextRig.getHeadWorldY ? nextRig.getHeadWorldY() : 1.53;
       const presets = getCameraPresets(headYRef.current);
@@ -208,9 +226,21 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
 
     const handleResetToDefault = useCallback(async () => {
       await clearCustomAvatar();
-      const builtIn = buildRafiqaAvatar();
-      swapRig(builtIn, null);
       setImportError(null);
+      setIsLoadingModel(true);
+      try {
+        const { rig, meta } = await loadDefaultRealisticAvatar();
+        if (meta.mappedBonesCount < 4) {
+          rig.dispose();
+          throw new Error('الشخصية الواقعية الافتراضية غير متوافقة مع محرك الحركة.');
+        }
+        swapRig(rig, meta, true);
+      } catch {
+        // Procedural avatar remains the last-resort fallback.
+        swapRig(buildRafiqaAvatar(), null);
+      } finally {
+        setIsLoadingModel(false);
+      }
     }, [swapRig]);
 
     const handleSelectPreset = useCallback((preset: CameraPreset) => {
@@ -367,7 +397,8 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
       floor.receiveShadow = true;
       scene.add(floor);
 
-      // Start with built-in rig immediately, then auto-swap if user saved a custom VRM/GLB in IndexedDB
+      // Start with the procedural rig immediately as a fallback, then swap in
+      // the saved custom avatar or the bundled realistic default.
       const rig = buildRafiqaAvatar();
       rigRef.current = rig;
       scene.add(rig.root);
@@ -380,40 +411,61 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
 
       let disposed = false;
 
-      void loadCustomAvatar().then(async (stored) => {
-        if (disposed || !stored) return;
+      // A saved custom avatar wins; otherwise load the bundled realistic
+      // Rocketbox default. The procedural rig above stays visible until a
+      // realistic model is ready, and remains the fallback on any failure.
+      void (async () => {
+        setIsLoadingModel(true);
         try {
-          setIsLoadingModel(true);
-          const { rig: extRig, meta } = await loadExternalRealisticAvatar(
-            stored.fileName,
-            stored.data
-          );
+          const stored = await loadCustomAvatar().catch(() => null);
+          if (disposed) return;
+          let loaded: Awaited<ReturnType<typeof loadExternalRealisticAvatar>> | null = null;
+          let isDefault = false;
+          if (stored) {
+            try {
+              loaded = await loadExternalRealisticAvatar(stored.fileName, stored.data);
+            } catch {
+              loaded = null;
+            }
+          }
+          if (!loaded || loaded.meta.mappedBonesCount < 4) {
+            loaded?.rig.dispose();
+            loaded = await loadDefaultRealisticAvatar();
+            isDefault = true;
+          }
           if (disposed) {
-            extRig.dispose();
+            loaded.rig.dispose();
             return;
           }
-          if (meta.mappedBonesCount >= 4) {
-            if (rigRef.current) {
-              scene.remove(rigRef.current.root);
-              rigRef.current.dispose();
-            }
-            rigRef.current = extRig;
-            scene.add(extRig.root);
-            engineRef.current = new MotionEngine(extRig, (nextStatus) => {
-              setStatus(nextStatus);
-              propsRef.current.onMotionStatus?.(nextStatus);
-            });
-            headYRef.current = extRig.getHeadWorldY ? extRig.getHeadWorldY() : 1.53;
-            setCustomMeta(meta);
-          } else {
-            extRig.dispose();
+          if (loaded.meta.mappedBonesCount < 4) {
+            loaded.rig.dispose();
+            return;
           }
+          if (rigRef.current) {
+            scene.remove(rigRef.current.root);
+            rigRef.current.dispose();
+          }
+          rigRef.current = loaded.rig;
+          scene.add(loaded.rig.root);
+          engineRef.current = new MotionEngine(loaded.rig, (nextStatus) => {
+            setStatus(nextStatus);
+            propsRef.current.onMotionStatus?.(nextStatus);
+          });
+          headYRef.current = loaded.rig.getHeadWorldY ? loaded.rig.getHeadWorldY() : 1.53;
+          setCustomMeta(loaded.meta);
+          setIsDefaultAvatar(isDefault);
+          const presets = getCameraPresets(headYRef.current);
+          camTransitionRef.current = {
+            active: true,
+            pos: new THREE.Vector3(...presets.full.pos),
+            target: new THREE.Vector3(...presets.full.target),
+          };
         } catch {
-          // Keep built-in fallback silently if stored avatar fails
+          // Keep the procedural fallback if the realistic model cannot load.
         } finally {
           if (!disposed) setIsLoadingModel(false);
         }
-      });
+      })();
 
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.target.set(...initialPresets.full.target);
@@ -481,7 +533,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
         engineRef.current?.update(dt, {
           isSpeaking: propsRef.current.isSpeaking,
           isListening: propsRef.current.isListening,
-          speechLevel: propsRef.current.speechLevel,
+          speechLevel: propsRef.current.speechLevelRef?.current ?? propsRef.current.speechLevel,
         });
 
         controls.update();
@@ -666,7 +718,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
                   تحميل شخصية بشرية واقعية (VRM / GLB)
                 </h3>
                 <p className="mt-1 text-[11px] leading-relaxed text-[#b7b1cb]">
-                  يمكنك استبدال المجسم الافتراضي فوراً بأي أفاتار أنثى واقعية بصيغة
+                  الشخصية الافتراضية الآن بشرية واقعية. ويمكنك استبدالها فوراً بأي أفاتار واقعية بصيغة
                   <span dir="ltr" className="mx-1 text-violet-200 font-mono">.vrm / .glb / .gltf</span>
                   ويُحفظ محلياً في متصفحك تلقائياً مع ربط العظام والشفاه وتعابير الوجه.
                 </p>
@@ -687,7 +739,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
                   <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-emerald-100 truncate">
-                      {customMeta.fileName}
+                      {isDefaultAvatar ? 'الشخصية الواقعية الافتراضية' : customMeta.fileName}
                     </p>
                     <p className="text-[10px] text-emerald-200/80 mt-0.5">
                       {customMeta.format} · {customMeta.mappedBonesCount} مفصل مربوط ·{' '}
@@ -696,6 +748,7 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
                     </p>
                   </div>
                 </div>
+                {!isDefaultAvatar && (
                 <button
                   type="button"
                   onClick={() => void handleResetToDefault()}
@@ -704,18 +757,17 @@ export const Rafiqa3DViewport = forwardRef<Rafiqa3DHandle, Rafiqa3DViewportProps
                   <Trash2 className="w-3 h-3" />
                   <span>الافتراضي</span>
                 </button>
+                )}
               </div>
             )}
 
             <div className="rounded-xl bg-[#0e0b1a] border border-violet-300/12 px-3 py-2.5 text-[11px] leading-relaxed text-[#c6c0dc] space-y-1">
               <p className="font-medium text-violet-200">
-                أسرع طريقة لتحويل صورتك إلى مجسم بشري واقعي متحرك:
+                لاستخدام شخصية أخرى من جهازك:
               </p>
               <p>
-                1. ارفع صورة الوجه على <span dir="ltr" className="text-white">Avaturn</span> أو{' '}
-                <span dir="ltr" className="text-white">Ready Player Me</span> أو{' '}
-                <span dir="ltr" className="text-white">Character Creator / Meshy</span> لتوليد
-                مجسم بشري واقعي مع مزامنة الشفاه (ARKit / Visemes).
+                1. جهّز مجسماً بشرياً مهيكلاً مع مزامنة شفاه (ARKit / Visemes)
+                من أي أداة توليد أو تحرير ثلاثي الأبعاد تفضّلها.
               </p>
               <p>
                 2. صدّر الملف بصيغة <span dir="ltr" className="text-white">.glb</span> أو{' '}

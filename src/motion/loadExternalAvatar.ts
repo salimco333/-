@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import { ALL_BONE_NAMES } from './rigManifest';
 import type { BodyAnchorName, BoneName } from './types';
@@ -68,66 +69,70 @@ const VRM_BONE_MAP: Partial<Record<BoneName, VRMHumanBoneName>> = {
   toe_left: 'leftToes',
 };
 
-// Broad fuzzy aliases for Mixamo, Ready Player Me, Avaturn, Character Creator, Blender Rigify, Unreal & glTF
+// Broad fuzzy aliases for 3ds Max Biped (Rocketbox), Mixamo, Avaturn,
+// Character Creator, Blender Rigify, Unreal & glTF
 const GLB_BONE_ALIASES: Partial<Record<BoneName, string[]>> = {
-  pelvis: ['hips', 'pelvis', 'root_hips', 'cc_base_hip', 'hip'],
-  spine_lower: ['spine', 'spine1', 'spine01', 'spine_01', 'cc_base_waist', 'lower_spine'],
-  spine_upper: ['spine2', 'spine02', 'spine_02', 'chest', 'cc_base_spine01', 'spine_upper'],
-  chest: ['upperchest', 'upper_chest', 'spine3', 'spine03', 'spine_03', 'cc_base_spine02', 'torso'],
-  neck: ['neck', 'neck1', 'neck_01', 'cc_base_necktwist01'],
-  head: ['head', 'cc_base_head'],
-  eye_left: ['lefteye', 'eye_l', 'eyel', 'cc_base_l_eye', 'left_eye'],
-  eye_right: ['righteye', 'eye_r', 'eyer', 'cc_base_r_eye', 'right_eye'],
-  jaw: ['jaw', 'cc_base_jawroot', 'chin'],
+  pelvis: ['bip01pelvis', 'hips', 'pelvis', 'root_hips', 'cc_base_hip', 'hip'],
+  spine_lower: ['bip01spine', 'spine', 'spine1', 'spine01', 'spine_01', 'cc_base_waist', 'lower_spine'],
+  spine_upper: ['bip01spine1', 'spine2', 'spine02', 'spine_02', 'chest', 'cc_base_spine01', 'spine_upper'],
+  chest: ['bip01spine2', 'upperchest', 'upper_chest', 'spine3', 'spine03', 'spine_03', 'cc_base_spine02', 'torso'],
+  neck: ['bip01neck', 'neck', 'neck1', 'neck_01', 'cc_base_necktwist01'],
+  head: ['bip01head', 'head', 'cc_base_head'],
+  eye_left: ['bip01leye', 'lefteye', 'eye_l', 'eyel', 'cc_base_l_eye', 'left_eye'],
+  eye_right: ['bip01reye', 'righteye', 'eye_r', 'eyer', 'cc_base_r_eye', 'right_eye'],
+  jaw: ['bip01mjaw', 'jaw', 'cc_base_jawroot', 'chin'],
 
-  clavicle_right: ['rightshoulder', 'clavicle_r', 'shoulder_r', 'r_clavicle', 'cc_base_r_clavicle', 'rightclavicle'],
-  upper_arm_right: ['rightarm', 'rightupperarm', 'upper_arm_r', 'upperarm_r', 'r_upperarm', 'cc_base_r_upperarm', 'arm_r'],
-  forearm_right: ['rightforearm', 'rightlowerarm', 'forearm_r', 'lowerarm_r', 'r_forearm', 'cc_base_r_forearm'],
-  hand_right: ['righthand', 'hand_r', 'r_hand', 'cc_base_r_hand', 'wrist_r'],
+  clavicle_right: ['bip01rclavicle', 'rightshoulder', 'clavicle_r', 'shoulder_r', 'r_clavicle', 'cc_base_r_clavicle', 'rightclavicle'],
+  upper_arm_right: ['bip01rupperarm', 'rightarm', 'rightupperarm', 'upper_arm_r', 'upperarm_r', 'r_upperarm', 'cc_base_r_upperarm', 'arm_r'],
+  forearm_right: ['bip01rforearm', 'rightforearm', 'rightlowerarm', 'forearm_r', 'lowerarm_r', 'r_forearm', 'cc_base_r_forearm'],
+  hand_right: ['bip01rhand', 'righthand', 'hand_r', 'r_hand', 'cc_base_r_hand', 'wrist_r'],
 
-  thumb_r_1: ['righthandthumb1', 'thumb_01_r', 'r_thumb1', 'cc_base_r_thumb1', 'rightthumbmetacarpal'],
-  thumb_r_2: ['righthandthumb2', 'thumb_02_r', 'r_thumb2', 'cc_base_r_thumb2', 'rightthumbproximal'],
-  index_r_1: ['righthandindex1', 'index_01_r', 'r_index1', 'cc_base_r_index1', 'rightindexproximal'],
-  index_r_2: ['righthandindex2', 'index_02_r', 'r_index2', 'cc_base_r_index2', 'rightindexintermediate'],
-  middle_r_1: ['righthandmiddle1', 'middle_01_r', 'r_mid1', 'cc_base_r_mid1', 'rightmiddleproximal'],
-  middle_r_2: ['righthandmiddle2', 'middle_02_r', 'r_mid2', 'cc_base_r_mid2', 'rightmiddleintermediate'],
-  ring_r_1: ['righthandring1', 'ring_01_r', 'r_ring1', 'cc_base_r_ring1', 'rightringproximal'],
-  ring_r_2: ['righthandring2', 'ring_02_r', 'r_ring2', 'cc_base_r_ring2', 'rightringintermediate'],
-  pinky_r_1: ['righthandpinky1', 'pinky_01_r', 'little_01_r', 'r_pinky1', 'cc_base_r_pinky1', 'rightlittleproximal'],
-  pinky_r_2: ['righthandpinky2', 'pinky_02_r', 'little_02_r', 'r_pinky2', 'cc_base_r_pinky2', 'rightlittleintermediate'],
+  thumb_r_1: ['bip01rfinger0', 'righthandthumb1', 'thumb_01_r', 'r_thumb1', 'cc_base_r_thumb1', 'rightthumbmetacarpal'],
+  thumb_r_2: ['bip01rfinger01', 'righthandthumb2', 'thumb_02_r', 'r_thumb2', 'cc_base_r_thumb2', 'rightthumbproximal'],
+  index_r_1: ['bip01rfinger1', 'righthandindex1', 'index_01_r', 'r_index1', 'cc_base_r_index1', 'rightindexproximal'],
+  index_r_2: ['bip01rfinger11', 'righthandindex2', 'index_02_r', 'r_index2', 'cc_base_r_index2', 'rightindexintermediate'],
+  middle_r_1: ['bip01rfinger2', 'righthandmiddle1', 'middle_01_r', 'r_mid1', 'cc_base_r_mid1', 'rightmiddleproximal'],
+  middle_r_2: ['bip01rfinger21', 'righthandmiddle2', 'middle_02_r', 'r_mid2', 'cc_base_r_mid2', 'rightmiddleintermediate'],
+  ring_r_1: ['bip01rfinger3', 'righthandring1', 'ring_01_r', 'r_ring1', 'cc_base_r_ring1', 'rightringproximal'],
+  ring_r_2: ['bip01rfinger31', 'righthandring2', 'ring_02_r', 'r_ring2', 'cc_base_r_ring2', 'rightringintermediate'],
+  pinky_r_1: ['bip01rfinger4', 'righthandpinky1', 'pinky_01_r', 'little_01_r', 'r_pinky1', 'cc_base_r_pinky1', 'rightlittleproximal'],
+  pinky_r_2: ['bip01rfinger41', 'righthandpinky2', 'pinky_02_r', 'little_02_r', 'r_pinky2', 'cc_base_r_pinky2', 'rightlittleintermediate'],
 
-  clavicle_left: ['leftshoulder', 'clavicle_l', 'shoulder_l', 'l_clavicle', 'cc_base_l_clavicle', 'leftclavicle'],
-  upper_arm_left: ['leftarm', 'leftupperarm', 'upper_arm_l', 'upperarm_l', 'l_upperarm', 'cc_base_l_upperarm', 'arm_l'],
-  forearm_left: ['leftforearm', 'leftlowerarm', 'forearm_l', 'lowerarm_l', 'l_forearm', 'cc_base_l_forearm'],
-  hand_left: ['lefthand', 'hand_l', 'l_hand', 'cc_base_l_hand', 'wrist_l'],
+  clavicle_left: ['bip01lclavicle', 'leftshoulder', 'clavicle_l', 'shoulder_l', 'l_clavicle', 'cc_base_l_clavicle', 'leftclavicle'],
+  upper_arm_left: ['bip01lupperarm', 'leftarm', 'leftupperarm', 'upper_arm_l', 'upperarm_l', 'l_upperarm', 'cc_base_l_upperarm', 'arm_l'],
+  forearm_left: ['bip01lforearm', 'leftforearm', 'leftlowerarm', 'forearm_l', 'lowerarm_l', 'l_forearm', 'cc_base_l_forearm'],
+  hand_left: ['bip01lhand', 'lefthand', 'hand_l', 'l_hand', 'cc_base_l_hand', 'wrist_l'],
 
-  thumb_l_1: ['lefthandthumb1', 'thumb_01_l', 'l_thumb1', 'cc_base_l_thumb1', 'leftthumbmetacarpal'],
-  thumb_l_2: ['lefthandthumb2', 'thumb_02_l', 'l_thumb2', 'cc_base_l_thumb2', 'leftthumbproximal'],
-  index_l_1: ['lefthandindex1', 'index_01_l', 'l_index1', 'cc_base_l_index1', 'leftindexproximal'],
-  index_l_2: ['lefthandindex2', 'index_02_l', 'l_index2', 'cc_base_l_index2', 'leftindexintermediate'],
-  middle_l_1: ['lefthandmiddle1', 'middle_01_l', 'l_mid1', 'cc_base_l_mid1', 'leftmiddleproximal'],
-  middle_l_2: ['lefthandmiddle2', 'middle_02_l', 'l_mid2', 'cc_base_l_mid2', 'leftmiddleintermediate'],
-  ring_l_1: ['lefthandring1', 'ring_01_l', 'l_ring1', 'cc_base_l_ring1', 'leftringproximal'],
-  ring_l_2: ['lefthandring2', 'ring_02_l', 'l_ring2', 'cc_base_l_ring2', 'leftringintermediate'],
-  pinky_l_1: ['lefthandpinky1', 'pinky_01_l', 'little_01_l', 'l_pinky1', 'cc_base_l_pinky1', 'leftlittleproximal'],
-  pinky_l_2: ['lefthandpinky2', 'pinky_02_l', 'little_02_l', 'l_pinky2', 'cc_base_l_pinky2', 'leftlittleintermediate'],
+  thumb_l_1: ['bip01lfinger0', 'lefthandthumb1', 'thumb_01_l', 'l_thumb1', 'cc_base_l_thumb1', 'leftthumbmetacarpal'],
+  thumb_l_2: ['bip01lfinger01', 'lefthandthumb2', 'thumb_02_l', 'l_thumb2', 'cc_base_l_thumb2', 'leftthumbproximal'],
+  index_l_1: ['bip01lfinger1', 'lefthandindex1', 'index_01_l', 'l_index1', 'cc_base_l_index1', 'leftindexproximal'],
+  index_l_2: ['bip01lfinger11', 'lefthandindex2', 'index_02_l', 'l_index2', 'cc_base_l_index2', 'leftindexintermediate'],
+  middle_l_1: ['bip01lfinger2', 'lefthandmiddle1', 'middle_01_l', 'l_mid1', 'cc_base_l_mid1', 'leftmiddleproximal'],
+  middle_l_2: ['bip01lfinger21', 'lefthandmiddle2', 'middle_02_l', 'l_mid2', 'cc_base_l_mid2', 'leftmiddleintermediate'],
+  ring_l_1: ['bip01lfinger3', 'lefthandring1', 'ring_01_l', 'l_ring1', 'cc_base_l_ring1', 'leftringproximal'],
+  ring_l_2: ['bip01lfinger31', 'lefthandring2', 'ring_02_l', 'l_ring2', 'cc_base_l_ring2', 'leftringintermediate'],
+  pinky_l_1: ['bip01lfinger4', 'lefthandpinky1', 'pinky_01_l', 'little_01_l', 'l_pinky1', 'cc_base_l_pinky1', 'leftlittleproximal'],
+  pinky_l_2: ['bip01lfinger41', 'lefthandpinky2', 'pinky_02_l', 'little_02_l', 'l_pinky2', 'cc_base_l_pinky2', 'leftlittleintermediate'],
 
-  thigh_right: ['rightupleg', 'rightupperleg', 'thigh_r', 'upperleg_r', 'r_thigh', 'cc_base_r_thigh', 'rightthigh'],
-  shin_right: ['rightleg', 'rightlowerleg', 'shin_r', 'calf_r', 'lowerleg_r', 'r_calf', 'cc_base_r_calf'],
-  foot_right: ['rightfoot', 'foot_r', 'r_foot', 'cc_base_r_foot', 'ankle_r'],
-  toe_right: ['righttoebase', 'righttoes', 'toe_r', 'toes_r', 'r_toebase', 'cc_base_r_toebase'],
+  thigh_right: ['bip01rthigh', 'rightupleg', 'rightupperleg', 'thigh_r', 'upperleg_r', 'r_thigh', 'cc_base_r_thigh', 'rightthigh'],
+  shin_right: ['bip01rcalf', 'rightleg', 'rightlowerleg', 'shin_r', 'calf_r', 'lowerleg_r', 'r_calf', 'cc_base_r_calf'],
+  foot_right: ['bip01rfoot', 'rightfoot', 'foot_r', 'r_foot', 'cc_base_r_foot', 'ankle_r'],
+  toe_right: ['bip01rtoe0', 'righttoebase', 'righttoes', 'toe_r', 'toes_r', 'r_toebase', 'cc_base_r_toebase'],
 
-  thigh_left: ['leftupleg', 'leftupperleg', 'thigh_l', 'upperleg_l', 'l_thigh', 'cc_base_l_thigh', 'leftthigh'],
-  shin_left: ['leftleg', 'leftlowerleg', 'shin_l', 'calf_l', 'lowerleg_l', 'l_calf', 'cc_base_l_calf'],
-  foot_left: ['leftfoot', 'foot_l', 'l_foot', 'cc_base_l_foot', 'ankle_l'],
-  toe_left: ['lefttoebase', 'lefttoes', 'toe_l', 'toes_l', 'l_toebase', 'cc_base_l_toebase'],
+  thigh_left: ['bip01lthigh', 'leftupleg', 'leftupperleg', 'thigh_l', 'upperleg_l', 'l_thigh', 'cc_base_l_thigh', 'leftthigh'],
+  shin_left: ['bip01lcalf', 'leftleg', 'leftlowerleg', 'shin_l', 'calf_l', 'lowerleg_l', 'l_calf', 'cc_base_l_calf'],
+  foot_left: ['bip01lfoot', 'leftfoot', 'foot_l', 'l_foot', 'cc_base_l_foot', 'ankle_l'],
+  toe_left: ['bip01ltoe0', 'lefttoebase', 'lefttoes', 'toe_l', 'toes_l', 'l_toebase', 'cc_base_l_toebase'],
 };
 
 function normalizeKey(name: string): string {
   return name
     .toLowerCase()
     .replace(/^mixamorig\d*[:_]?/i, '')
-    .replace(/[^a-z0-9_]/g, '');
+    // Strip separators too: Biped nodes arrive as "Bip01_Spine1" while the
+    // alias table lists "bip01spine1" — keeping "_" silently unmapped the
+    // chest, fingers, eyes, jaw and toes on Rocketbox models.
+    .replace(/[^a-z0-9]/g, '');
 }
 
 function findMatchingNode(
@@ -172,6 +177,11 @@ function buildMorphSetter(
     for (const [k, idx] of Object.entries(dict)) {
       uniqueMorphKeys.add(k);
       lowerMap.set(k.toLowerCase(), idx);
+      // Rocketbox prefixes ARKit shapes with AK_<n>_ and Oculus visemes
+      // with AA_VI_<n>_; index the unprefixed name too so the shared
+      // ARKit/viseme aliases below resolve on those models.
+      const unprefixed = k.replace(/^(?:AK|AA_VI)_\d+_/i, '').toLowerCase();
+      if (!lowerMap.has(unprefixed)) lowerMap.set(unprefixed, idx);
     }
 
     const lookup = (candidates: string[]): number[] => {
@@ -200,6 +210,8 @@ function buildMorphSetter(
     blinkL: b.lookup(['eyeBlinkLeft', 'blinkLeft', 'blink_l', 'blink', 'Fcl_EYE_Close_L', 'Fcl_EYE_Close']),
     blinkR: b.lookup(['eyeBlinkRight', 'blinkRight', 'blink_r', 'blink', 'Fcl_EYE_Close_R', 'Fcl_EYE_Close']),
     squint: b.lookup(['eyeSquintLeft', 'eyeSquintRight', 'cheekSquintLeft', 'cheekSquintRight', 'Fcl_EYE_Joy']),
+    cheek: b.lookup(['cheekSquintLeft', 'cheekSquintRight']),
+    eyeWide: b.lookup(['eyeWideLeft', 'eyeWideRight']),
     open: b.lookup(['jawOpen', 'mouthOpen', 'viseme_aa', 'viseme_a', 'aa', 'a', 'Fcl_MTH_A']),
     round: b.lookup(['mouthFunnel', 'mouthPucker', 'viseme_O', 'viseme_U', 'ou', 'oh', 'o', 'u', 'Fcl_MTH_O', 'Fcl_MTH_U']),
     wide: b.lookup(['mouthStretchLeft', 'mouthStretchRight', 'viseme_E', 'viseme_I', 'ee', 'ih', 'e', 'i', 'Fcl_MTH_E', 'Fcl_MTH_I']),
@@ -256,19 +268,26 @@ function buildMorphSetter(
         }
       };
       // Reset tracked morph indices before applying fresh frame weights
-      for (const list of [r.smile, r.frown, r.surprise, r.browL, r.browR, r.furrow, r.blinkL, r.blinkR, r.squint, r.open, r.round, r.wide]) {
+      for (const list of [r.smile, r.frown, r.surprise, r.browL, r.browR, r.furrow, r.blinkL, r.blinkR, r.squint, r.cheek, r.eyeWide, r.open, r.round, r.wide]) {
         for (const i of list) r.influences[i] = 0;
       }
-      setMax(r.smile, smile);
+      // Gentle friendly resting expression so the realistic face does not
+      // read as stern/scary at neutral; fades out when frowning.
+      const resting = 1 - frown;
+      setMax(r.smile, Math.max(smile, 0.22 * resting));
+      setMax(r.cheek, 0.18 * resting);
+      setMax(r.eyeWide, 0.12 * resting);
       setMax(r.frown, frown);
-      setMax(r.surprise, surprise * 0.75);
+      // ARKit jawOpen at 1.0 is a full scream on Rocketbox-style heads;
+      // speech peaks must stay well below that or the face looks frightening.
+      setMax(r.surprise, surprise * 0.4);
       setMax(r.browL, browL);
       setMax(r.browR, browR);
       setMax(r.furrow, furrow);
       setMax(r.blinkL, blinkL);
       setMax(r.blinkR, blinkR);
       setMax(r.squint, squint);
-      setMax(r.open, mouthOpen);
+      setMax(r.open, mouthOpen * 0.32);
       setMax(r.round, mouthRound * 0.85);
       setMax(r.wide, mouthWide * 0.75);
     }
@@ -286,6 +305,7 @@ export async function loadExternalRealisticAvatar(
   buffer: ArrayBuffer
 ): Promise<{ rig: AvatarRig; meta: ExternalAvatarMeta }> {
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   loader.register((parser) => new VRMLoaderPlugin(parser));
 
   const blob = new Blob([buffer]);
@@ -520,7 +540,11 @@ export async function loadExternalRealisticAvatar(
     const rec = retargetMap.get(boneName);
     if (!rec) return;
     const extraRz = armDropOffset[boneName] ?? 0;
-    _deltaEuler.set(rxDeg * DEG2RAD, ryDeg * DEG2RAD, (rzDeg + extraRz) * DEG2RAD, 'XYZ');
+    // External jaw bones (Biped MJaw) open far wider per degree than the
+    // built-in rig the engine's 15° speech peak was tuned for; soften so
+    // jaw bone + jawOpen morph together stay a speaking mouth, not a scream.
+    const effectiveRx = boneName === 'jaw' ? rxDeg * 0.35 : rxDeg;
+    _deltaEuler.set(effectiveRx * DEG2RAD, ryDeg * DEG2RAD, (rzDeg + extraRz) * DEG2RAD, 'XYZ');
     _worldDeltaQ.setFromEuler(_deltaEuler);
 
     // q_local_desired = parentWorldRest^-1 * q_world_delta * parentWorldRest * q_local_rest
