@@ -23,6 +23,7 @@ const CURATED_VOICES = [
   { id: 'Aoede', name: 'أويدي — لطيف وحيوي', description: 'صوت دافئ بطبيعة حوارية مريحة' },
   { id: 'Zephyr', name: 'زيفير — ناعم ومشرق', description: 'نبرة متزنة وسهلة الفهم' },
   { id: 'Leda', name: 'ليدا — رصين وودود', description: 'أداء صوتي واضح وهادئ' },
+  { id: 'Callirrhoe', name: 'كاليري — رقيق ومعبّر', description: 'نبرة أنثوية ناعمة مناسبة للحوار' },
 ];
 
 type DialectMode = 'auto' | 'msa' | 'yemeni';

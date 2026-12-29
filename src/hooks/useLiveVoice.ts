@@ -20,6 +20,7 @@ interface UseLiveVoiceReturn {
   isMuted: boolean;
   inputLevel: number;
   outputLevel: number;
+  outputLevelRef: { current: number };
   liveUserTranscript: string;
   liveAssistantTranscript: string;
   errorMessage: string | null;
@@ -63,6 +64,13 @@ export function useLiveVoice({
   const voiceRef = useRef(voice);
   const dialectRef = useRef(dialect);
   const speakingTimerRef = useRef<number | null>(null);
+  // Speech level scheduled against the output AudioContext clock: each
+  // segment becomes visible to the lips only when its audio actually plays,
+  // not when the chunk arrives over the network.
+  const outputLevelRef = useRef(0);
+  const levelSegmentsRef = useRef<{ start: number; end: number; level: number }[]>([]);
+  const levelRafRef = useRef<number | null>(null);
+  const lastLevelStateAtRef = useRef(0);
 
   useEffect(() => {
     onCommitRef.current = onTranscriptCommit;
@@ -103,6 +111,12 @@ export function useLiveVoice({
       window.clearTimeout(speakingTimerRef.current);
       speakingTimerRef.current = null;
     }
+    levelSegmentsRef.current = [];
+    if (levelRafRef.current !== null) {
+      cancelAnimationFrame(levelRafRef.current);
+      levelRafRef.current = null;
+    }
+    outputLevelRef.current = 0;
     setOutputLevel(0);
   }, []);
 
@@ -211,6 +225,33 @@ export function useLiveVoice({
     [commitPendingTranscripts, stopPlaybackQueue]
   );
 
+  const pumpScheduledLevel = useCallback(() => {
+    const ctx = outputAudioCtxRef.current;
+    if (!ctx) {
+      levelRafRef.current = null;
+      return;
+    }
+    const now = ctx.currentTime;
+    const segments = levelSegmentsRef.current;
+    while (segments.length > 0 && segments[0].end <= now) segments.shift();
+    const current = segments.find((s) => now >= s.start && now < s.end);
+    const level = current ? current.level : 0;
+    outputLevelRef.current = level;
+    // State copy only for coarse UI (speaking ring); throttled to avoid
+    // re-rendering React on every animation frame while she speaks.
+    if (now - lastLevelStateAtRef.current > 0.1) {
+      lastLevelStateAtRef.current = now;
+      setOutputLevel(level);
+    }
+    if (segments.length > 0 || activeSourcesRef.current.size > 0) {
+      levelRafRef.current = requestAnimationFrame(pumpScheduledLevel);
+    } else {
+      levelRafRef.current = null;
+      outputLevelRef.current = 0;
+      setOutputLevel(0);
+    }
+  }, []);
+
   const playPcmChunk = useCallback((base64Data: string) => {
     const ctx = outputAudioCtxRef.current;
     if (!ctx) return;
@@ -222,8 +263,6 @@ export function useLiveVoice({
     const float32 = pcm16Base64ToFloat32(base64Data);
     if (float32.length === 0) return;
 
-    const level = computeRmsLevel(float32);
-    setOutputLevel(level);
     setState('speaking');
 
     const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
@@ -236,6 +275,21 @@ export function useLiveVoice({
     const startTime = Math.max(ctx.currentTime + 0.02, nextStartTimeRef.current);
     nextStartTimeRef.current = startTime + audioBuffer.duration;
     activeSourcesRef.current.add(source);
+
+    // Schedule the lip level in ~40ms windows aligned to this chunk's
+    // actual playback start, so queued audio never moves the mouth early.
+    const windowSamples = Math.floor(24000 * 0.04);
+    for (let offset = 0; offset < float32.length; offset += windowSamples) {
+      const slice = float32.subarray(offset, Math.min(float32.length, offset + windowSamples));
+      levelSegmentsRef.current.push({
+        start: startTime + offset / 24000,
+        end: startTime + (offset + slice.length) / 24000,
+        level: computeRmsLevel(slice),
+      });
+    }
+    if (levelRafRef.current === null) {
+      levelRafRef.current = requestAnimationFrame(pumpScheduledLevel);
+    }
 
     source.onended = () => {
       activeSourcesRef.current.delete(source);
@@ -253,7 +307,7 @@ export function useLiveVoice({
     };
 
     source.start(startTime);
-  }, []);
+  }, [pumpScheduledLevel]);
 
   const stop = useCallback(() => {
     setErrorMessage(null);
@@ -533,6 +587,7 @@ export function useLiveVoice({
     isMuted,
     inputLevel,
     outputLevel,
+    outputLevelRef,
     liveUserTranscript,
     liveAssistantTranscript,
     errorMessage,

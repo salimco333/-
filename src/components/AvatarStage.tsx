@@ -56,6 +56,7 @@ export const AvatarStage = forwardRef<Rafiqa3DHandle, AvatarStageProps>(function
     isMuted,
     inputLevel,
     outputLevel,
+    outputLevelRef,
     liveUserTranscript,
     liveAssistantTranscript,
     errorMessage,
@@ -177,6 +178,7 @@ export const AvatarStage = forwardRef<Rafiqa3DHandle, AvatarStageProps>(function
               isSpeaking={effectiveSpeaking}
               isListening={state === 'listening' && !isMuted}
               speechLevel={speechEnergy}
+              speechLevelRef={isTtsSpeaking ? undefined : outputLevelRef}
             />
           </div>
         ) : (

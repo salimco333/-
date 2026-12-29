@@ -91,6 +91,7 @@ export class MotionEngine {
 
   private elapsed = 0;
   private blinkTimer = 2.4;
+  private speechEnvelope = 0;
   private blinkPhase = 0;
   private gazeTimer = 3.2;
   private gazeTarget = { x: 0, y: 0 };
@@ -554,22 +555,30 @@ export class MotionEngine {
     }
 
     // 4. Real-time Audio Speech Lip Synchronization (layered cleanly on top of jaw & mouth!)
-    if (options.isSpeaking && options.speechLevel > 0.012) {
-      const lipEnergy = THREE.MathUtils.clamp(options.speechLevel * 1.65, 0, 1);
-      const syllableMod = 0.62 + 0.38 * Math.abs(Math.sin(t * 12.0));
-      const openAmt = lipEnergy * syllableMod;
+    // Natural speech envelope: fast attack so open syllables open clearly,
+    // slower decay so the mouth settles instead of vibrating, and a full
+    // close at pauses. No artificial periodic wobble.
+    const envelopeTarget = options.isSpeaking
+      ? THREE.MathUtils.clamp(options.speechLevel * 1.65, 0, 1)
+      : 0;
+    const envelopeRate = envelopeTarget > this.speechEnvelope ? 18 : 7;
+    this.speechEnvelope = THREE.MathUtils.damp(
+      this.speechEnvelope,
+      envelopeTarget,
+      envelopeRate,
+      dt
+    );
+    if (envelopeTarget < 0.02 && this.speechEnvelope < 0.02) {
+      this.speechEnvelope = 0;
+    }
+    if (this.speechEnvelope > 0.012) {
+      const openAmt = this.speechEnvelope;
       this.targetPose.jaw.x = Math.max(this.targetPose.jaw.x, openAmt * 15);
       targetMorphs.mouth_open = Math.max(targetMorphs.mouth_open, openAmt * 0.78);
-      targetMorphs.mouth_round = Math.max(
-        targetMorphs.mouth_round,
-        openAmt * (0.28 + 0.28 * Math.sin(t * 6.4))
-      );
-      targetMorphs.mouth_wide = Math.max(
-        targetMorphs.mouth_wide,
-        openAmt * (0.22 + 0.22 * Math.cos(t * 5.2))
-      );
+      targetMorphs.mouth_round = Math.max(targetMorphs.mouth_round, openAmt * 0.35);
+      targetMorphs.mouth_wide = Math.max(targetMorphs.mouth_wide, openAmt * 0.3);
       // Subtle expressive brow lift accompanying vocal emphasis
-      const browBoost = Math.max(0, Math.sin(t * 2.3) * lipEnergy * 0.18);
+      const browBoost = openAmt * 0.12;
       targetMorphs.brow_raise_left = Math.max(targetMorphs.brow_raise_left, browBoost);
       targetMorphs.brow_raise_right = Math.max(targetMorphs.brow_raise_right, browBoost);
     }

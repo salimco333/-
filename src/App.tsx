@@ -578,6 +578,7 @@ export default function App() {
             isMuted={liveVoice.isMuted}
             inputLevel={liveVoice.inputLevel}
             outputLevel={liveVoice.outputLevel}
+            outputLevelRef={liveVoice.outputLevelRef}
             liveUserTranscript={liveVoice.liveUserTranscript}
             liveAssistantTranscript={liveVoice.liveAssistantTranscript}
             errorMessage={liveVoice.errorMessage}
